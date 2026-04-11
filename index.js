@@ -9,9 +9,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
 async function scrape(baseUrl) {
-  const browser = await puppeteer.launch({ 
+  const browser = await puppeteer.launch({
     headless: true,
-    executablePath: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
   });
   const page = await browser.newPage();
@@ -146,12 +145,14 @@ app.get("/", function (req, res) {
                     </div>
                 \`;
                 container.appendChild(newGroup);
+                saveInputs();
             }
 
             function removeInputGroup(button) {
                 const groups = document.querySelectorAll('.input-group');
                 if (groups.length > 1) {
                     button.closest('.input-group').remove();
+                    saveInputs();
                 } else {
                     alert('You must have at least one input group.');
                 }
@@ -313,24 +314,63 @@ app.get("/", function (req, res) {
                 }
             }
             
+            function saveInputs() {
+                const groups = Array.from(document.querySelectorAll('.input-group')).map(group => ({
+                    folderName: group.querySelector('.folder-name').value,
+                    url: group.querySelector('.url').value
+                }));
+                localStorage.setItem('crawlInputs', JSON.stringify(groups));
+            }
+
+            function restoreInputs() {
+                const saved = localStorage.getItem('crawlInputs');
+                if (!saved) return;
+                const groups = JSON.parse(saved);
+                if (!groups.length) return;
+
+                const container = document.getElementById('inputGroups');
+                container.innerHTML = '';
+                groups.forEach(({ folderName, url }) => {
+                    const div = document.createElement('div');
+                    div.className = 'input-group';
+                    div.innerHTML = \`
+                        <div class="input-row">
+                            <input type="text" placeholder="Folder name" class="folder-name" required>
+                            <input type="text" placeholder="https://www.top945.com.tw/...TheGUID" class="url" required>
+                            <button type="button" class="qr-scan" onclick="startQrScan(this)">📱 Scan QR</button>
+                            <button type="button" class="remove" onclick="removeInputGroup(this)">Remove</button>
+                        </div>
+                    \`;
+                    div.querySelector('.folder-name').value = folderName;
+                    div.querySelector('.url').value = url;
+                    container.appendChild(div);
+                });
+            }
+
+            // Save on any input change (event delegation handles dynamic rows)
+            document.getElementById('inputGroups').addEventListener('input', saveInputs);
+
+            // Restore on load
+            restoreInputs();
+
             document.getElementById('crawlForm').addEventListener('submit', function(e) {
                 e.preventDefault();
                 const folderNames = Array.from(document.querySelectorAll('.folder-name')).map(input => input.value.trim());
                 const urls = Array.from(document.querySelectorAll('.url')).map(input => input.value.trim());
                 const status = document.getElementById('status');
-                
+
                 const inputs = folderNames.map((folder, index) => ({
                     folderName: folder,
                     url: urls[index]
                 })).filter(item => item.folderName && item.url);
-                
+
                 if (inputs.length === 0) {
                     status.innerHTML = '<strong style="color: red;">Please enter at least one folder name and URL pair.</strong>';
                     return;
                 }
-                
+
                 status.innerHTML = '<strong style="color: blue;">Starting crawl for ' + inputs.length + ' URL(s)...</strong>';
-                
+
                 fetch('/crawl', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
